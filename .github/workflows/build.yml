@@ -1,0 +1,113 @@
+name: build release
+
+# Builds voicemeeter_ativador.exe from source (32-bit Python + PyInstaller),
+# uploads it to the GitHub release for the tag and republishes the same
+# file as a GHCR package. The proprietary Voicemeeter8Setup.exe is never
+# downloaded, bundled, or uploaded here.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing tag to build and publish"
+        default: "v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: build-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          architecture: "x86"
+
+      - name: Resolve and validate tag
+        id: tagout
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { $env:INPUT_TAG }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "tag invalida: $tag" }
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Guard - proprietary exe must not be present
+        shell: pwsh
+        run: |
+          if ((Test-Path Voicemeeter8Setup.exe) -or (Test-Path dist/Voicemeeter8Setup.exe)) {
+            throw "Voicemeeter8Setup.exe found in checkout; it must never enter CI"
+          }
+
+      - name: Install pinned build deps
+        run: python -m pip install --disable-pip-version-check "pyinstaller==6.22.3" "pefile==2024.8.26"
+
+      - name: Run tests (32-bit)
+        run: python -m unittest discover -s tests -v
+
+      - name: Build exe
+        run: python -m PyInstaller --onefile --uac-admin --icon app.ico --name voicemeeter_ativador launcher.py
+
+      - name: Verify exe is 32-bit PE and hash it
+        id: exehash
+        shell: pwsh
+        run: |
+          python -c "import struct; d=open('dist/voicemeeter_ativador.exe','rb').read(1024); off=struct.unpack_from('<I',d,0x3c)[0]; m=struct.unpack_from('<H',d,off+4)[0]; assert m==0x14c, 'expected PE x86 (0x14c), got 0x%x' % m; print('PE x86 ok')"
+          $hash = (Get-FileHash dist/voicemeeter_ativador.exe -Algorithm SHA256).Hash
+          echo "sha256=$hash" >> $env:GITHUB_OUTPUT
+          Write-Host "voicemeeter_ativador.exe sha256=$hash"
+
+      - name: Publish to GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tagout.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release view $env:TAG --repo $env:REPO *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG dist/voicemeeter_ativador.exe --repo $env:REPO --clobber
+          } else {
+            gh release create $env:TAG dist/voicemeeter_ativador.exe --repo $env:REPO --title $env:TAG --generate-notes
+          }
+
+      - name: Install oras (checksum verified)
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\oras.zip"
+          Invoke-WebRequest "https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_windows_amd64.zip" -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne '251DD31946534B14B771F965EC96EBE6547E8E07D85A232754CE3FF9E966A643') {
+            throw "oras zip SHA256 divergiu: $hash"
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP\oras"
+          echo "$env:RUNNER_TEMP\oras" >> $env:GITHUB_PATH
+
+      - name: Push to GHCR
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tagout.outputs.tag }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          $env:GH_TOKEN | oras login ghcr.io --username $env:ACTOR --password-stdin
+          oras push "ghcr.io/${env:REPO}:$env:TAG" --artifact-type "application/x-msdownload" --annotation "org.opencontainers.image.source=https://github.com/${env:REPO}" "dist/voicemeeter_ativador.exe:application/x-msdownload"
