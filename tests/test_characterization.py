@@ -29,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import sys
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -134,13 +134,22 @@ class TestXorBody(unittest.TestCase):
             "1bcdc70517d5aa35f548d",
         )
 
-    def test_key_chunk_argument_is_currently_ignored(self):
-        # QUIRK (pinned on purpose): key_chunk is accepted but the body always
-        # uses the fixed 39-byte KEY. A refactor that starts honoring it must
-        # update this test consciously.
+    def test_key_chunk_is_used_first_39_bytes(self):
+        # Was a PIN of the old ignored-parameter bug (adversarial B2).
+        # Now honored, truncated to 39 bytes like the C code: a 40-byte
+        # chunk of X lands as 39 X's, and a short chunk shortens the body.
         default = build_fe70_xor_body(b"P", WHEN, hd_label="X", hd_id=1)
-        other = build_fe70_xor_body(b"P", WHEN, hd_label="X", hd_id=1, key_chunk=b"ZZZZ")
-        self.assertEqual(default, other)
+        xs = build_fe70_xor_body(b"P", WHEN, hd_label="X", hd_id=1, key_chunk=b"X" * 40)
+        short = build_fe70_xor_body(b"P", WHEN, hd_label="X", hd_id=1, key_chunk=b"ZZZZ")
+        self.assertNotEqual(default, xs)
+        self.assertEqual(len(xs), len(default))  # 40-byte chunk truncated to 39
+        self.assertEqual(len(short), len(default) - 35)
+        # 39-byte chunk equal to the stock KEY reproduces the default body
+        stock = build_fe70_xor_body(
+            b"P", WHEN, hd_label="X", hd_id=1,
+            key_chunk=b"Voicemeeter, The Virtual Mixing Console",
+        )
+        self.assertEqual(stock, default)
 
 
 class TestStringHelpers(unittest.TestCase):
@@ -159,6 +168,11 @@ class TestStringHelpers(unittest.TestCase):
     def test_ole_automation_date(self):
         self.assertEqual(ole_automation_date(datetime(1899, 12, 30)), 0.0)
         self.assertEqual(ole_automation_date(datetime(2026, 1, 8, 12, 0, 0)), 46030.5)
+        # aware datetimes use wall-clock fields like the other helpers
+        self.assertEqual(
+            ole_automation_date(datetime(2026, 1, 8, 12, 0, 0, tzinfo=timezone.utc)),
+            46030.5,
+        )
 
     def test_parse_vb_check_inst_braced(self):
         self.assertEqual(
@@ -248,11 +262,13 @@ class TestGeniusDateHelpers(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self._parse(bad)
 
-    def test_genius_format_braced_does_not_validate_length(self):
-        # PIN (adversarial B4): unlike fe70._format_braced_upper, the genius
-        # version formats any length without raising.
-        self.assertEqual(self._format_braced(b""), "{-}")
-        self.assertEqual(self._format_braced(b"\xab"), "{AB-}")
+    def test_genius_format_braced_validates_length(self):
+        # Was a PIN of the divergent contract (adversarial B4): genius now
+        # delegates to the validating fe70 formatter.
+        with self.assertRaises(ValueError):
+            self._format_braced(b"")
+        with self.assertRaises(ValueError):
+            self._format_braced(b"\xab")
 
 
 class TestAdversarialPins(unittest.TestCase):
@@ -276,15 +292,18 @@ class TestAdversarialPins(unittest.TestCase):
         self.assertEqual(one, bytearray(b"\x42"))
         _xor_chain(bytearray(), 999)  # empty: no-op, no error
 
-    def test_hd_id_out_of_uint32_leaks_into_buffer_but_report_masks(self):
-        # PIN (B3): hd_id is formatted untruncated into the hashed buffer,
-        # while hd_serial_used is masked to 32 bits — report and digest diverge.
+    def test_hd_id_is_masked_to_uint32_before_formatting(self):
+        # Was a PIN of the leak (adversarial B3): out-of-range hd_id used to
+        # grow the buffer while the report masked it. Now both mask.
         over = build_payload(b"", when=WHEN, hd_label="A", hd_id=0x100000000)
+        zero = build_payload(b"", when=WHEN, hd_label="A", hd_id=0)
         self.assertEqual(over.hd_serial_used, 0)
-        self.assertEqual(len(over.body_xor), 79)  # 9 hex digits in "HD:A(0x100000000)"
+        self.assertEqual(len(over.body_xor), 78)
+        self.assertEqual(over.body_xor, zero.body_xor)
         neg = build_payload(b"", when=WHEN, hd_label="A", hd_id=-1)
+        full = build_payload(b"", when=WHEN, hd_label="A", hd_id=0xFFFFFFFF)
         self.assertEqual(neg.hd_serial_used, 0xFFFFFFFF)
-        self.assertEqual(len(neg.body_xor), 78)  # "HD:A(0x-0000001)" — ASCII hyphen in buffer
+        self.assertEqual(neg.body_xor, full.body_xor)
 
     def test_prefix_none_and_seed_masking(self):
         # PIN (B10): prefix=None behaves as empty; xor_seed is masked to 32 bits.

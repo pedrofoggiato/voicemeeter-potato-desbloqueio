@@ -43,6 +43,7 @@ import winreg
 from datetime import datetime
 from pathlib import Path
 
+from fun_0040fe70 import _format_braced_upper as _format_braced
 from fun_0040fe70 import build_fe70_xor_body, parse_vb_check_inst_braced
 from fun_00410760 import fun_00410760
 from voicemeeter_hash_native import (
@@ -84,11 +85,6 @@ def parse_int_arg(s: str) -> int:
     if s.lower().startswith("0x"):
         return int(s, 16)
     return int(s, 0)
-
-
-def _format_braced(digest16: bytes) -> str:
-    parts = [f"{b:02X}" for b in digest16]
-    return f"{{{''.join(parts[:8])}-{''.join(parts[8:])}}}"
 
 
 # --- registry I/O -------------------------------------------------------------

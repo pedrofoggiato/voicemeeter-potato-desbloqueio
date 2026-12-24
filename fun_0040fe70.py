@@ -55,6 +55,8 @@ def fe70_local_a0_string(when: datetime) -> str:
 
 def ole_automation_date(when: datetime) -> float:
     """OLE / VB6 automation date if you need a float instead of the string form."""
+    if when.tzinfo is not None:
+        when = when.replace(tzinfo=None)
     return (when - _OLE_DAY0).total_seconds() / 86400.0
 
 
@@ -190,7 +192,8 @@ def build_fe70_xor_body(
     """
     seed_fn = seed_fn or fun_00410760
     date_str = fe70_local_a0_string(when)
-    hd_str_no_null = f"HD:{hd_label}(0x{hd_id:08X})".encode("ascii", errors="replace")
+    hd_id_u32 = hd_id & 0xFFFFFFFF
+    hd_str_no_null = f"HD:{hd_label}(0x{hd_id_u32:08X})".encode("ascii", errors="replace")
 
     if not prefix:
         prefix_clean = b""
@@ -198,7 +201,8 @@ def build_fe70_xor_body(
         z = prefix.find(b"\x00")
         prefix_clean = prefix if z == -1 else prefix[:z]
 
-    body = bytearray(prefix_clean + _KEY_ASCII + date_str.encode("ascii") + hd_str_no_null)
+    key_clean = bytes(key_chunk)[:39]
+    body = bytearray(prefix_clean + key_clean + date_str.encode("ascii") + hd_str_no_null)
 
     seed = int(xor_seed) if xor_seed is not None else seed_fn(when.year, when.day, when.month)
     _xor_chain(body, seed & 0xFFFFFFFF)
@@ -227,6 +231,7 @@ def build_payload(
         dt,
         hd_label=hd_label,
         hd_id=hd_id,
+        key_chunk=key_chunk,
         seed_fn=cfg.fun_00410760,
     )
 
