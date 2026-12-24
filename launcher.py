@@ -8,6 +8,10 @@ import time
 import traceback
 from pathlib import Path
 
+_CORE_DIR = Path(__file__).resolve().parent / "core"
+if _CORE_DIR.is_dir() and str(_CORE_DIR) not in sys.path:
+    sys.path.insert(0, str(_CORE_DIR))
+
 import voicemeeter_autostart
 
 

@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
 
 SUB_WOW64 = (
     r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"

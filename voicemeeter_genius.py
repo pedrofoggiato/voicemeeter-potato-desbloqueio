@@ -48,6 +48,10 @@ import winreg
 from datetime import datetime, timezone
 from pathlib import Path
 
+_CORE_DIR = Path(__file__).resolve().parent / "core"
+if _CORE_DIR.is_dir() and str(_CORE_DIR) not in sys.path:
+    sys.path.insert(0, str(_CORE_DIR))
+
 from date_seed import fun_00410760
 from xor_payload import _format_braced_upper as _format_braced
 from xor_payload import build_fe70_xor_body, parse_vb_check_inst_braced

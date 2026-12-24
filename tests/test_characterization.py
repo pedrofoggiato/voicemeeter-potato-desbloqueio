@@ -34,6 +34,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
 
 import fun_00402940 as stub_module  # noqa: E402
 from fun_00402940 import fun_00402940  # noqa: E402
