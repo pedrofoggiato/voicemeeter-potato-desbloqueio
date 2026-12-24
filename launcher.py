@@ -2,7 +2,6 @@
 import ctypes
 import msvcrt
 import random
-import re
 import shutil
 import sys
 import time
@@ -140,19 +139,13 @@ def _ensure_setup_exe(base_dir: Path) -> bool:
     return False
 
 
-def _print_result_card(log_path: Path, rc: int) -> None:
-    date_val = "-"
-    hash_val = "-"
-    disk_val = "-"
-    if log_path.exists():
-        text = log_path.read_text(encoding="utf-8", errors="replace")
-        m_comp = re.findall(r"date=(\S+)\s+hash=(\S+)\s+label='([^']+)'\s+serial=(\S+)", text)
-        if m_comp:
-            date_val, hash_val, lbl, ser = m_comp[-1]
-            disk_val = f"{lbl} ({ser})"
+def _print_result_card(result) -> None:
+    date_val = result.date_str or "-"
+    hash_val = result.hash_str or "-"
+    disk_val = f"{result.hd_label} (0x{result.hd_serial:08X})" if result.hd_label else "-"
 
-    status_plain = TXT["ok_status"] if rc == 0 else TXT["fail_status"]
-    status_col = f"{C_GREEN}{C_BOLD}{status_plain}{C_RESET}" if rc == 0 else f"{C_RED}{C_BOLD}{status_plain}{C_RESET}"
+    status_plain = TXT["ok_status"] if result.ok else TXT["fail_status"]
+    status_col = f"{C_GREEN}{C_BOLD}{status_plain}{C_RESET}" if result.ok else f"{C_RED}{C_BOLD}{status_plain}{C_RESET}"
     w = 64
     print(f"\n  {C_CYAN}╔{'═' * (w + 2)}╗{C_RESET}")
     print(_box_row(f"Status : {status_plain}", f"{C_WHITE}Status :{C_RESET} {status_col}", C_CYAN, "║", w))
@@ -193,10 +186,8 @@ def main() -> int:
         else Path(__file__).resolve().parent
     )
 
-    voicemeeter_autostart._EXE = base_dir / "Voicemeeter8Setup.exe"
+    exe_path = base_dir / "Voicemeeter8Setup.exe"
     log_path = base_dir / "voicemeeter_autostart.log"
-    if hasattr(voicemeeter_autostart, "_LOG"):
-        voicemeeter_autostart._LOG = log_path
 
     _progress_step("[1/4]", TXT["s1"], 1.6)
     if not _ensure_setup_exe(base_dir):
@@ -207,10 +198,13 @@ def main() -> int:
     _progress_step("[2/4]", TXT["s2"], 1.4)
     _progress_step("[3/4]", TXT["s3"], 2.0)
 
-    rc = voicemeeter_autostart.run_once(fresh=True, dry_run=False)
+    result = voicemeeter_autostart.run_once(
+        fresh=True, dry_run=False, exe_path=exe_path, log_path=log_path
+    )
+    rc = 0 if result.ok else 1
 
     _progress_step("[4/4]", TXT["s4"], 1.4)
-    _print_result_card(log_path, rc)
+    _print_result_card(result)
 
     if rc == 0:
         print(f"  {C_GREEN}{TXT['done']}{C_RESET}\n")

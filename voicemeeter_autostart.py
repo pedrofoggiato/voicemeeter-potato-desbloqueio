@@ -24,6 +24,7 @@ import os
 import sys
 import traceback
 import winreg
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -50,13 +51,27 @@ _LOG = _HERE / "voicemeeter_autostart.log"
 _EXE = _HERE / "Voicemeeter8Setup.exe"
 
 
-def log(msg: str) -> None:
+@dataclass(frozen=True)
+class RunResult:
+    ok: bool
+    date_str: str = ""
+    hash_str: str = ""
+    hd_label: str = ""
+    hd_serial: int = 0
+    dry_run: bool = False
+
+
+def _write_log(msg: str, log_path: Path) -> None:
     line = f"[{datetime.now().isoformat(timespec='milliseconds')}] {msg}"
     try:
-        with _LOG.open("a", encoding="utf-8") as f:
+        with log_path.open("a", encoding="utf-8") as f:
             f.write(line + "\n")
     except OSError:
         pass
+
+
+def log(msg: str) -> None:
+    _write_log(msg, _LOG)
 
 
 def find_target_key() -> tuple[int | None, str | None]:
@@ -94,26 +109,38 @@ def read_registry_date(hive: int, sub: str) -> datetime | None:
     return None
 
 
-def run_once(*, fresh: bool = False, dry_run: bool = False) -> int:
+def run_once(
+    *,
+    fresh: bool = False,
+    dry_run: bool = False,
+    exe_path: Path | None = None,
+    log_path: Path | None = None,
+) -> RunResult:
+    exe_path = exe_path or _EXE
+    log_path = log_path or _LOG
+
+    def log(msg: str) -> None:
+        _write_log(msg, log_path)
+
     user = getpass.getuser()
     log(
         f"START user={user!r} SystemRoot={os.environ.get('SystemRoot', '?')!r} "
         f"fresh={fresh} dry_run={dry_run}"
     )
 
-    if not _EXE.is_file():
-        log(f"FAIL: Voicemeeter8Setup.exe missing next to script ({_EXE})")
-        return 1
+    if not exe_path.is_file():
+        log(f"FAIL: Voicemeeter8Setup.exe missing next to script ({exe_path})")
+        return RunResult(ok=False)
 
     env_problem = _check_native_environment()
     if env_problem:
         log(f"FAIL: environment not usable for native hashing: {env_problem}")
-        return 1
+        return RunResult(ok=False)
 
     hive, sub = find_target_key()
     if hive is None or sub is None:
         log("FAIL: Voicemeeter uninstall key not found in registry")
-        return 1
+        return RunResult(ok=False)
 
     existing = read_registry_date(hive, sub)
     if fresh or existing is None:
@@ -134,10 +161,10 @@ def run_once(*, fresh: bool = False, dry_run: bool = False) -> int:
             f"FAIL: disk query on drive {drive}: {e!r} winerr={err}. "
             f"Registry not updated. Run: py {_py32_launcher_tag()} voicemeeter_genius.py diagnose"
         )
-        return 1
+        return RunResult(ok=False)
     except Exception as e:
         log(f"FAIL: disk query unexpected error: {e!r}")
-        return 1
+        return RunResult(ok=False)
 
     if not label:
         log(
@@ -149,7 +176,7 @@ def run_once(*, fresh: bool = False, dry_run: bool = False) -> int:
     if not os.path.isfile(prefix):
         log(f"WARN: prefix path does not exist on disk: {prefix!r}")
 
-    body, digest, seed = compute_hash(when, label, serial, str(_EXE), prefix)
+    body, digest, seed = compute_hash(when, label, serial, str(exe_path), prefix)
     date_str = fmt_date_arg(when)
     hash_str = _format_braced(digest)
     log(
@@ -159,7 +186,10 @@ def run_once(*, fresh: bool = False, dry_run: bool = False) -> int:
 
     if dry_run:
         log("DRY-RUN: registry left unchanged")
-        return 0
+        return RunResult(
+            ok=True, date_str=date_str, hash_str=hash_str,
+            hd_label=label, hd_serial=serial, dry_run=True,
+        )
 
     try:
         write_pair(hive, sub, date_str, hash_str)
@@ -168,10 +198,13 @@ def run_once(*, fresh: bool = False, dry_run: bool = False) -> int:
             f"FAIL: registry write to [{sub}] failed: {e!r}. "
             "Run install_autostart.bat elevated so the task uses /ru SYSTEM."
         )
-        return 1
+        return RunResult(ok=False)
 
     log(f"OK wrote {date_str} -> {hash_str}")
-    return 0
+    return RunResult(
+        ok=True, date_str=date_str, hash_str=hash_str,
+        hd_label=label, hd_serial=serial, dry_run=False,
+    )
 
 
 def main() -> int:
@@ -180,12 +213,13 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="Log only, do not write registry")
     args = ap.parse_args()
     try:
-        return run_once(fresh=args.fresh, dry_run=args.dry_run)
+        result = run_once(fresh=args.fresh, dry_run=args.dry_run)
+        return 0 if result.ok else 1
     except SystemExit:
         raise
     except BaseException as e:
         log("EXC: " + repr(e) + "\n" + traceback.format_exc())
-        return 0
+        return 1
 
 
 if __name__ == "__main__":

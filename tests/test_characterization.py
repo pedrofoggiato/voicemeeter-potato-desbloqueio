@@ -381,6 +381,61 @@ class TestParseWhenArgv(unittest.TestCase):
                     self._at("p", "e", bad)
 
 
+@unittest.skipUnless(sys.platform == "win32", "voicemeeter_autostart imports winreg")
+class TestRunOnceMocked(unittest.TestCase):
+    """run_once with every registry/disk/native seam mocked and the log
+    pointed at a temp dir. Safe to run anywhere: no real writes."""
+
+    def _run(self, dry_run):
+        import tempfile
+
+        import voicemeeter_autostart as auto
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            exe = base / "Voicemeeter8Setup.exe"
+            exe.write_bytes(b"fake")
+            log_path = base / "run.log"
+            with (
+                mock.patch.object(auto, "_check_native_environment", return_value=None),
+                mock.patch.object(auto, "find_target_key", return_value=(1, "SUB")),
+                mock.patch.object(auto, "read_registry_date", return_value=None),
+                mock.patch.object(auto, "system_boot_drive_letter", return_value="C"),
+                mock.patch.object(auto, "query_voicemeeter_hd_inputs", return_value=("LBL", 0xABCD)),
+                mock.patch.object(auto, "detect_install_prefix", return_value=str(exe)),
+                mock.patch.object(
+                    auto, "compute_hash", return_value=(b"body", bytes(range(16)), 0x123)
+                ) as compute,
+                mock.patch.object(auto, "write_pair") as write_pair,
+            ):
+                result = auto.run_once(
+                    fresh=True, dry_run=dry_run, exe_path=exe, log_path=log_path
+                )
+                log_text = log_path.read_text(encoding="utf-8")
+                writes = write_pair.call_count
+                exe_arg = compute.call_args.args[3]
+            return result, log_text, writes, exe_arg
+
+    def test_dry_run_returns_result_and_never_writes(self):
+        result, log_text, writes, exe_arg = self._run(dry_run=True)
+        self.assertTrue(result.ok)
+        self.assertTrue(result.dry_run)
+        self.assertEqual(writes, 0)
+        self.assertEqual(result.hash_str, "{0001020304050607-08090A0B0C0D0E0F}")
+        self.assertEqual(result.hd_label, "LBL")
+        self.assertEqual(result.hd_serial, 0xABCD)
+        self.assertEqual(len(result.date_str), 23)  # DD/MM/YYYY-HH:MM:SS.mmm
+        self.assertTrue(exe_arg.endswith("Voicemeeter8Setup.exe"))
+        self.assertIn("DRY-RUN", log_text)
+
+    def test_real_mode_calls_write_pair_once(self):
+        result, log_text, writes, _ = self._run(dry_run=False)
+        self.assertTrue(result.ok)
+        self.assertFalse(result.dry_run)
+        self.assertEqual(writes, 1)
+        self.assertIn("OK wrote", log_text)
+
+
 class TestModuleAliases(unittest.TestCase):
     def test_new_names_are_the_same_objects(self):
         import date_seed
