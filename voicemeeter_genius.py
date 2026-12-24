@@ -2,7 +2,7 @@
 voicemeeter_genius.py — build a consistent (vbDateInst, vbCheckInst) pair instead
 of chasing a single "golden" hash. Pieces involved:
 
-  1. Byte-accurate XOR buffer construction (fun_0040fe70.build_fe70_xor_body),
+  1. Byte-accurate XOR buffer construction (xor_payload.build_fe70_xor_body),
      with fixes for quirks we saw in the original:
        - the KEY is 39 ASCII bytes only (sprintf overwrites the null terminator);
        - XOR uses signed arithmetic right shift (sar), not logical shift (shr).
@@ -43,9 +43,9 @@ import winreg
 from datetime import datetime
 from pathlib import Path
 
-from fun_0040fe70 import _format_braced_upper as _format_braced
-from fun_0040fe70 import build_fe70_xor_body, parse_vb_check_inst_braced
-from fun_00410760 import fun_00410760
+from date_seed import fun_00410760
+from xor_payload import _format_braced_upper as _format_braced
+from xor_payload import build_fe70_xor_body, parse_vb_check_inst_braced
 from voicemeeter_hash_native import (
     DEFAULT_EXE,
     KNOWN_GOOD_EXE_VERSIONS,

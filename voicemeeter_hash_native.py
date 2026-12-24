@@ -29,7 +29,7 @@ from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
 
-from fun_0040fe70 import GeneratorConfig, build_payload
+from xor_payload import GeneratorConfig, build_payload
 
 
 def _parse_when_argv() -> datetime | None:

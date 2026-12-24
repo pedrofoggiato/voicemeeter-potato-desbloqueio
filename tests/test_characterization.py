@@ -381,5 +381,17 @@ class TestParseWhenArgv(unittest.TestCase):
                     self._at("p", "e", bad)
 
 
+class TestModuleAliases(unittest.TestCase):
+    def test_new_names_are_the_same_objects(self):
+        import date_seed
+        import digest_stub
+        import xor_payload
+
+        self.assertIs(date_seed.fun_00410760, fun_00410760)
+        self.assertIs(digest_stub.fun_00402940, fun_00402940)
+        self.assertIs(xor_payload.build_fe70_xor_body, build_fe70_xor_body)
+        self.assertIs(xor_payload.build_payload, build_payload)
+
+
 if __name__ == "__main__":
     unittest.main()
