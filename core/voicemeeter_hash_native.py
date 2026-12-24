@@ -247,24 +247,27 @@ def _resolve_rvas(base: int, exe_path: str) -> tuple[int, int, int, int, int]:
         )
     import pefile
     pe = pefile.PE(exe_path)
-    img = pe.get_memory_mapped_image()
-    image_base = pe.OPTIONAL_HEADER.ImageBase
-    rva_fun = img.find(EXPECTED_FUN_HEAD)
-    candidates = [rva_fun] if rva_fun != -1 else [
-        m.start() for m in re.finditer(rb"\x55\x8b\xec\xb8..\x00\x00\xe8", img, re.DOTALL)
-    ]
-    for cand in candidates:
-        chunk = img[cand : cand + 0x500]
-        addrs = sorted(
-            {
-                struct.unpack_from("<I", chunk, i)[0] - image_base
-                for i in range(len(chunk) - 4)
-                if image_base + 0x30000 <= struct.unpack_from("<I", chunk, i)[0] < image_base + 0x40000
-            }
-        )
-        if len(addrs) >= 2:
-            rva_48 = addrs[0]
-            return (cand, rva_48 + 4, rva_48, rva_48 + 8, addrs[-1])
+    try:
+        img = pe.get_memory_mapped_image()
+        image_base = pe.OPTIONAL_HEADER.ImageBase
+        rva_fun = img.find(EXPECTED_FUN_HEAD)
+        candidates = [rva_fun] if rva_fun != -1 else [
+            m.start() for m in re.finditer(rb"\x55\x8b\xec\xb8..\x00\x00\xe8", img, re.DOTALL)
+        ]
+        for cand in candidates:
+            chunk = img[cand : cand + 0x500]
+            addrs = sorted(
+                {
+                    struct.unpack_from("<I", chunk, i)[0] - image_base
+                    for i in range(len(chunk) - 4)
+                    if image_base + 0x30000 <= struct.unpack_from("<I", chunk, i)[0] < image_base + 0x40000
+                }
+            )
+            if len(addrs) >= 2:
+                rva_48 = addrs[0]
+                return (cand, rva_48 + 4, rva_48, rva_48 + 8, addrs[-1])
+    finally:
+        pe.close()
     version = get_exe_version(exe_path) or "unknown"
     raise RuntimeError(
         f"FUN_00402940 signature not found in {exe_path} (version {version})."
@@ -320,11 +323,11 @@ class NativeFe70HashSession:
         base = h
         bind_pe_imports(base, self.exe_path)
         rva_fun, rva_4c, rva_48, rva_50, rva_f8 = _resolve_rvas(base, self.exe_path)
+        _verify_fun_prologue(base, self.exe_path, rva_fun)
         _write_u32(base, rva_4c, VAL_DAT_00432D4C)
         _write_u32(base, rva_48, VAL__DAT_00432D48)
         _write_u32(base, rva_50, VAL__DAT_00432D50)
         _write_u32(base, rva_f8, VAL_DAT_004338F8)
-        _verify_fun_prologue(base, self.exe_path, rva_fun)
         Fun = ctypes.CFUNCTYPE(
             None,
             wintypes.LPVOID,

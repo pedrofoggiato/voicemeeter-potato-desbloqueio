@@ -1,6 +1,7 @@
 # language: Python, file: launcher.py, target: Windows 10/11 32-bit
 import ctypes
 import msvcrt
+import os
 import random
 import shutil
 import sys
@@ -130,8 +131,17 @@ def _progress_step(step: str, msg: str, duration: float = 0.65) -> None:
     sys.stdout.flush()
 
 
-def _ensure_setup_exe(base_dir: Path) -> bool:
-    target = base_dir / "Voicemeeter8Setup.exe"
+def _cache_exe_path(base_dir: Path) -> Path:
+    local = base_dir / "Voicemeeter8Setup.exe"
+    if local.exists():
+        return local
+    cache_root = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("TEMP") or str(base_dir))
+    cache_dir = cache_root / "voicemeeter_ativador"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir / "Voicemeeter8Setup.exe"
+
+
+def _ensure_setup_exe(target: Path) -> bool:
     if target.exists():
         return True
     for candidate in (
@@ -194,11 +204,11 @@ def main() -> int:
         else Path(__file__).resolve().parent
     )
 
-    exe_path = base_dir / "Voicemeeter8Setup.exe"
+    exe_path = _cache_exe_path(base_dir)
     log_path = base_dir / "voicemeeter_autostart.log"
 
     _progress_step("[1/4]", TXT["s1"], 1.6)
-    if not _ensure_setup_exe(base_dir):
+    if not _ensure_setup_exe(exe_path):
         print(f"\n  {C_RED}[ERRO]{C_RESET} {TXT['err_exe']}")
         input(f"\n  {C_DIM}{TXT['exit']}{C_RESET}")
         return 1

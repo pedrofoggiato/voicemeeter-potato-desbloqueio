@@ -43,7 +43,7 @@ Quer recompilar do código? Você vai precisar do Python 3.12 32-bit:
 
 ```powershell
 py -3.12-32 -m pip install pyinstaller pefile
-py -3.12-32 -m PyInstaller --onefile --uac-admin --icon app.ico --name voicemeeter_ativador launcher.py
+py -3.12-32 -m PyInstaller --onefile --uac-admin --icon assets\app.ico --paths core --name voicemeeter_ativador launcher.py
 ```
 
 O executável será gerado em `dist\voicemeeter_ativador.exe`.

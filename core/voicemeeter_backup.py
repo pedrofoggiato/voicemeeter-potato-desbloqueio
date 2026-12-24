@@ -340,9 +340,10 @@ def backup_filename(when: datetime) -> str:
 
 def unique_backup_path(directory: Path, when: datetime) -> Path:
     path = directory / backup_filename(when)
+    base_stem = path.stem
     n = 2
     while path.exists():
-        path = directory / f"{path.stem}-{n}{path.suffix}"
+        path = directory / f"{base_stem}-{n}{path.suffix}"
         n += 1
     return path
 
