@@ -35,6 +35,8 @@ Pronto.
 
 Não quer instalar Python? Deixei o **`voicemeeter_ativador.exe`** pronto na [página de releases](https://github.com/pedrofoggiato/voicemeeter-potato-desbloqueio/releases).
 
+> Interface automática em **PT-BR** ou **EN** conforme o idioma do Windows.
+
 É só baixar e executar como Administrador. O próprio programa solicita elevação quando necessário.
 
 Quer recompilar do código? Você vai precisar do Python 3.12 32-bit:
