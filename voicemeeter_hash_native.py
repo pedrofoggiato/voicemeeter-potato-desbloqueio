@@ -46,18 +46,27 @@ def _parse_when_argv() -> datetime | None:
     if not s:
         return None
     m = re.fullmatch(
-        r"(\d{2})/(\d{2})/(\d{4})-(\d{2}):(\d{2}):(\d{2})\.(\d{1,3})",
+        r"([0-9]{2})/([0-9]{2})/([0-9]{4})-([0-9]{2}):([0-9]{2}):([0-9]{2})\.([0-9]{1,3})",
         s,
     )
     if m:
-        day, month, year, hh, mm, ss, ms = map(int, m.groups())
-        return datetime(year, month, day, hh, mm, ss, min(ms, 999) * 1000)
+        day, month, year, hh, mm, ss = map(int, m.groups()[:6])
+        # fraction, not integer milliseconds: ".5" is 500 ms, ".05" is 50 ms
+        msec = int(m.group(7).ljust(3, "0"))
+        return datetime(year, month, day, hh, mm, ss, msec * 1000)
     if s.count(" ") == 1 and "/" in s.split()[0]:
         d, t = s.split()
-        day, month, year = map(int, d.split("/"))
+        dparts = d.split("/")
         hms, _, ms = t.partition(".")
-        hh, mm, ss = map(int, hms.split(":"))
-        msec = int(ms[:3].ljust(3, "0")[:3]) if ms else 0
+        tparts = hms.split(":")
+        parts = dparts + tparts + ([ms] if ms else [])
+        if len(dparts) != 3 or len(tparts) != 3 or not all(
+            re.fullmatch(r"[0-9]+", p) for p in parts
+        ):
+            raise ValueError(f"invalid date components: {s!r}")
+        day, month, year = map(int, dparts)
+        hh, mm, ss = map(int, tparts)
+        msec = int(ms[:3].ljust(3, "0")) if ms else 0
         return datetime(year, month, day, hh, mm, ss, msec * 1000)
     return datetime.fromisoformat(s)
 

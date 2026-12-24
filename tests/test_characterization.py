@@ -226,13 +226,15 @@ class TestGeniusDateHelpers(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self._parse(bad)
 
-    def test_millisecond_collision_quirk(self):
-        # PIN (adversarial B1): in the DD/MM/YYYY-... form ".5" and ".05"
-        # are both read as the integer 5 followed by *1000 -> 5000 us.
-        # They collide. The ISO form scales fractions correctly (500000).
-        self.assertEqual(self._parse("08/01/2026-12:54:56.5").microsecond, 5000)
-        self.assertEqual(self._parse("08/01/2026-12:54:56.05").microsecond, 5000)
+    def test_millisecond_fraction_scaling(self):
+        # Was a PIN of the old collision bug (adversarial B1): ".5" and
+        # ".05" both parsed to 5000 us. Fractions now scale like fractions.
+        self.assertEqual(self._parse("08/01/2026-12:54:56.5").microsecond, 500000)
+        self.assertEqual(self._parse("08/01/2026-12:54:56.05").microsecond, 50000)
         self.assertEqual(self._parse("2026-01-08T12:54:56.5").microsecond, 500000)
+        # non-ASCII digits no longer match the [0-9] pattern
+        with self.assertRaises(ValueError):
+            self._parse("٠٨/٠١/٢٠٢٦-١٢:٥٤:٥٦.٥١٨")
 
     def test_iso_date_only_is_midnight(self):
         # PIN (adversarial B6): fromisoformat fallback accepts date-only.
@@ -354,7 +356,7 @@ class TestParseWhenArgv(unittest.TestCase):
         )
 
     def test_tab_or_double_space_rejected(self):
-        for bad in ["08/01/2026\t12:54:56.518", "08/01/2026  12:54:56.518"]:
+        for bad in ["08/01/2026\t12:54:56.518", "08/01/2026  12:54:56.518", "08/01/2026 12:54:56.5_1"]:
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     self._at("p", "e", bad)

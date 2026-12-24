@@ -63,10 +63,12 @@ from voicemeeter_query_local870 import query_voicemeeter_hd_inputs, system_boot_
 def parse_date_arg(s: str) -> datetime:
     """Accepts installer-style '08/01/2026-12:54:56.518' or ISO."""
     s = s.strip()
-    m = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})-(\d{2}):(\d{2}):(\d{2})\.(\d{1,3})", s)
+    m = re.fullmatch(r"([0-9]{2})/([0-9]{2})/([0-9]{4})-([0-9]{2}):([0-9]{2}):([0-9]{2})\.([0-9]{1,3})", s)
     if m:
-        day, month, year, hh, mm, ss, ms = map(int, m.groups())
-        return datetime(year, month, day, hh, mm, ss, min(ms, 999) * 1000)
+        day, month, year, hh, mm, ss = map(int, m.groups()[:6])
+        # fraction, not integer milliseconds: ".5" is 500 ms, ".05" is 50 ms
+        msec = int(m.group(7).ljust(3, "0"))
+        return datetime(year, month, day, hh, mm, ss, msec * 1000)
     return datetime.fromisoformat(s)
 
 
