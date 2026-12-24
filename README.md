@@ -1,5 +1,7 @@
 # Voicemeeter Potato: `vbDateInst` / `vbCheckInst`
 
+**Português** | [English](README.en.md)
+
 ![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=flat-square&logo=windows)
 ![Python](https://img.shields.io/badge/Python-3.12%2B%2032--bit-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Voicemeeter](https://img.shields.io/badge/Voicemeeter%20Potato-Auto--RVA-orange?style=flat-square)
@@ -74,18 +76,16 @@ Use o seu `python.exe` 32-bit (ou `py -3.12-32`):
 
 ```text
 .
-├── setup_e_rodar.bat              # setup completo, já grava no registro
 ├── launcher.py                    # executável da release (tela + ativação)
-├── app.ico                        # ícone do executável
 ├── voicemeeter_genius.py          # CLI principal
-├── voicemeeter_hash_native.py     # loader do PE 32-bit + auto-detecção de RVA
 ├── voicemeeter_autostart.py       # grava no registro + log
-├── voicemeeter_query_local870.py  # lê label/serial do disco do sistema
-├── fun_00402940.py                # hash nativo (FUN_00402940)
-├── fun_0040fe70.py                # monta o buffer XOR
-├── fun_00410760.py                # calcula a seed de data
+├── setup_e_rodar.bat              # setup completo, já grava no registro
 ├── install_autostart.bat          # registra a tarefa no agendador
-└── uninstall_autostart.bat        # remove a tarefa
+├── uninstall_autostart.bat        # remove a tarefa
+├── assets/
+│   └── app.ico                    # ícone do executável
+├── core/                          # módulos internos (RVA, payload, backup, disco)
+└── tests/                         # testes automatizados
 ```
 
 ---
