@@ -662,5 +662,81 @@ class TestGeniusBackupRestoreCli(unittest.TestCase):
             self.assertEqual(rc, 2)
 
 
+@unittest.skipUnless(sys.platform == "win32", "voicemeeter_genius imports winreg")
+class TestDiagnoseDumpRedact(unittest.TestCase):
+    SAMPLE = (
+        "Windows user: 'pedro.silva'\n"
+        "SystemRoot: 'C:\\Windows'\n"
+        "HD label (local_870): 'KINGSTON SA400S37240G'\n"
+        "HD serial (local_3834): 0xBEC8AD56\n"
+        "HD string: HD:KINGSTON SA400S37240G(0xBEC8AD56)\n"
+        "Hash prefix (install path): 'C:\\Users\\pedro.silva\\Downloads\\setup.exe'\n"
+        "  vbDateInst  = '24/12/2026-12:44:12.199'\n"
+        "  vbCheckInst = '{CB0AFB99536630B3-231C52FD5885D594}'\n"
+        "  Match registry hash: YES\n"
+        "[2026-12-24T09:15:00.123] START user='pedro.silva' label='KINGSTON SA400S37240G' serial=0xBEC8AD56\n"
+    )
+
+    def test_redact_masks_fingerprint_but_keeps_verdict(self):
+        import voicemeeter_genius as genius
+
+        out = genius.redact_text(self.SAMPLE)
+        for secret in ("BEC8AD56", "pedro.silva", "KINGSTON", "CB0AFB99536630B3", "12:44:12.199"):
+            self.assertNotIn(secret, out)
+        self.assertIn("0x********", out)
+        self.assertIn("{<redacted>}", out)
+        self.assertIn("<USER>", out)
+        self.assertIn("24/12/2026-<time>", out)
+        self.assertIn("Match registry hash: YES", out)
+
+    def _run_main(self, extra_argv, dump_path):
+        import contextlib
+        import io
+
+        import voicemeeter_genius as genius
+
+        def fake_diagnose(args):
+            print(self.SAMPLE, end="")
+            return 0
+
+        argv = ["voicemeeter_genius.py", "diagnose", "--dump", str(dump_path), *extra_argv]
+        with (
+            mock.patch.object(genius, "cmd_diagnose", fake_diagnose),
+            mock.patch.object(genius, "_check_native_environment", return_value=None),
+            mock.patch.object(sys, "argv", argv),
+            contextlib.redirect_stdout(io.StringIO()) as captured,
+        ):
+            rc = genius.main()
+        return rc, captured.getvalue()
+
+    def test_dump_is_redacted_by_default(self):
+        with tempfile.TemporaryDirectory() as td:
+            dump = Path(td) / "dump.txt"
+            rc, stdout = self._run_main([], dump)
+            self.assertEqual(rc, 0)
+            self.assertIn("diagnose dump written:", stdout)
+            content = dump.read_text(encoding="utf-8")
+            self.assertNotIn("BEC8AD56", content)
+            self.assertIn("0x********", content)
+            self.assertIn("revise mesmo assim", content)  # warning header inside the file
+
+    def test_dump_show_sensitive_keeps_data_with_warning(self):
+        with tempfile.TemporaryDirectory() as td:
+            dump = Path(td) / "dump.txt"
+            rc, _stdout = self._run_main(["--show-sensitive"], dump)
+            self.assertEqual(rc, 0)
+            content = dump.read_text(encoding="utf-8")
+            self.assertIn("BEC8AD56", content)
+            self.assertIn("NAO cole em issue publica", content)
+
+    def test_dump_write_failure_returns_1(self):
+        with tempfile.TemporaryDirectory() as td:
+            blocker = Path(td) / "blocker"
+            blocker.write_text("x", encoding="utf-8")
+            dump = blocker / "dump.txt"  # parent is a file: mkdir must fail
+            rc, _stdout = self._run_main([], dump)
+            self.assertEqual(rc, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

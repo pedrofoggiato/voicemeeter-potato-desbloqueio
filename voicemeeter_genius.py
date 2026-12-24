@@ -38,7 +38,9 @@ Native hash needs 32-bit Python (the setup EXE is 32-bit PE):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
+import io
 import re
 import struct
 import sys
@@ -60,6 +62,7 @@ from voicemeeter_hash_native import (
 )
 from voicemeeter_backup import (
     RestoreError,
+    atomic_write_text,
     default_backup_dir,
     read_backup_file,
     restore_backup,
@@ -479,6 +482,28 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 1
 
 
+def redact_text(text: str) -> str:
+    """Mask machine/user-identifying bits in a diagnose dump.
+
+    Best-effort regex pass over the whole text (covers embedded log lines
+    and tracebacks that no field-by-field redaction would reach). The
+    YES/NO verdict lines are untouched on purpose.
+    """
+    out = text
+    out = re.sub(r"[A-Za-z]:\\Users\\[^\\\r\n]+", "<USER>", out)
+    out = re.sub(r"(Windows user:\s*)'[^']*'", r"\1'<redacted>'", out)
+    out = re.sub(r"user='[^']*'", "user='<redacted>'", out)
+    out = re.sub(r'(HD label \(local_870\):\s*)\'[^\']*\'', r"\1'<redacted>'", out)
+    out = re.sub(r"(HD string:\s*HD:)[^\r\n(]*", r"\1<redacted>", out)
+    out = re.sub(r"label='[^']*'", "label='<redacted>'", out)
+    out = re.sub(r"(SystemRoot:\s*)'[^']*'", r"\1'<redacted>'", out)
+    out = re.sub(r"\{[0-9A-Fa-f]{16}-[0-9A-Fa-f]{16}\}", "{<redacted>}", out)
+    out = re.sub(r"0x[0-9A-Fa-f]{8}", "0x********", out)
+    out = re.sub(r"(\d{2}/\d{2}/\d{4})-\d{2}:\d{2}:\d{2}\.\d+", r"\1-<time>", out)
+    out = re.sub(r"\[(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?", r"[\1T<time>", out)
+    return out
+
+
 def cmd_diagnose(args: argparse.Namespace) -> int:
     """
     Print everything that affects the hash on this PC — use on machines where
@@ -691,6 +716,10 @@ def main() -> int:
 
     d = sp.add_parser("diagnose", help="Why autostart / hash may fail on this PC")
     d.add_argument("--drive", default=None, help="Boot drive letter (default: from %%SystemRoot%%)")
+    d.add_argument("--dump", type=Path, default=None, metavar="PATH",
+                   help="Also write the diagnose output to a file (redacted by default)")
+    d.add_argument("--show-sensitive", action="store_true",
+                   help="Dump unredacted (local debugging only, never paste publicly)")
     _add_prefix(d)
     _add_exe(d)
     d.set_defaults(func=cmd_diagnose)
@@ -704,6 +733,38 @@ def main() -> int:
             return 2
         if args.cmd in _SOFT_NATIVE_CMDS:
             print(f"WARN: {problem}\n", file=sys.stderr)
+
+    dump: Path | None = getattr(args, "dump", None) if args.cmd == "diagnose" else None
+    if dump is not None:
+        buf = io.StringIO()
+        if problem:
+            buf.write(f"WARN: {problem}\n\n")
+        with contextlib.redirect_stdout(buf):
+            rc = args.func(args)
+        text = buf.getvalue()
+        sys.stdout.write(text)
+        if args.show_sensitive:
+            print("WARN: dump SEM redacao (--show-sensitive); nao cole em issue publica.", file=sys.stderr)
+            header = (
+                "# diagnostico do voicemeeter potato (SEM redacao - --show-sensitive)\n"
+                "# contem serial do disco, usuario do windows e caminhos locais.\n"
+                "# NAO cole em issue publica.\n\n"
+            )
+            out_text = text
+        else:
+            header = (
+                "# diagnostico do voicemeeter potato (versao redigida)\n"
+                "# serial do disco, hash, usuario e caminhos foram mascarados.\n"
+                "# revise mesmo assim antes de colar em issue publica.\n\n"
+            )
+            out_text = redact_text(text)
+        try:
+            atomic_write_text(dump, header + out_text + "\nfim do diagnostico\n", overwrite=True)
+        except OSError as e:
+            print(f"ERROR: cannot write diagnose dump to {dump}: {e!r}", file=sys.stderr)
+            return 1
+        print(f"diagnose dump written: {dump}")
+        return rc
 
     return args.func(args)
 

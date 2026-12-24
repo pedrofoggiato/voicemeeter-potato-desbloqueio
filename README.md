@@ -51,6 +51,9 @@ Use o seu `python.exe` 32-bit (ou `py -3.12-32`):
 | Comando | Descrição |
 |---|---|
 | `python.exe voicemeeter_genius.py extract` | Lê `vbDateInst`, `vbCheckInst` e `UninstallString` do Registro |
+| `python.exe voicemeeter_genius.py backup` | Salva o par atual num backup JSON em `backups\` |
+| `python.exe voicemeeter_genius.py restore backups\<arquivo>.json --yes` | Restaura o par de um backup (como Admin; sem `--yes` só mostra o plano) |
+| `python.exe voicemeeter_genius.py diagnose --dump dump.txt` | Salva o diagnose num arquivo já redigido, pra colar em issue |
 | `python.exe voicemeeter_genius.py validate --from-registry` | Confere se o gerador reproduz o hash do Registro byte-for-byte |
 | `python.exe voicemeeter_genius.py now` | Gera e exibe um par novo para o horário atual |
 | `python.exe voicemeeter_genius.py diagnose` | Diagnóstico completo (Python, disco, EXE, Registro e log) |
@@ -63,6 +66,7 @@ Use o seu `python.exe` 32-bit (ou `py -3.12-32`):
 - **Pra ativar:** roda o `install_autostart.bat` **como Administrador** (cria a tarefa `VoicemeeterAutogen` no agendador de tarefas, rodando como `SYSTEM` a cada logon).
 - **Pra desativar:** roda o `uninstall_autostart.bat` **como Administrador**.
 - **Log:** fica em `voicemeeter_autostart.log`, na mesma pasta.
+- **Backup:** antes de gravar um par novo, o autostart salva o par atual em `backups\` (só quando muda de verdade; se não lembrar, ele nem toca no registro). Pra voltar atrás: `voicemeeter_genius.py restore <arquivo> --yes` como Administrador.
 
 ---
 
