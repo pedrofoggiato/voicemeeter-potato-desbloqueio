@@ -94,6 +94,17 @@ python.exe voicemeeter_genius.py restore backups\<arquivo>.json --yes
 
 Execute como Administrador.
 
+## Preview
+
+<table>
+  <tr>
+    <td><img src="assets/preview_progress.png" alt="Execução em andamento"></td>
+    <td><img src="assets/preview_done.png" alt="Execução concluída"></td>
+  </tr>
+</table>
+
+---
+
 ---
 
 ## Estrutura do projeto
@@ -111,17 +122,6 @@ Execute como Administrador.
 ├── core/                          # RVA, payload, backup e módulos auxiliares
 └── tests/                         # testes automatizados
 ```
-
----
-
-## Preview
-
-<table>
-  <tr>
-    <td><img src="assets/preview_progress.png" alt="Execução em andamento"></td>
-    <td><img src="assets/preview_done.png" alt="Execução concluída"></td>
-  </tr>
-</table>
 
 ---
 
