@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+Voicemeeter8Setup.exe
+voicemeeter_autostart.log
+build/
+dist/
+*.spec

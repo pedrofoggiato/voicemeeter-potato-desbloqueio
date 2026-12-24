@@ -1,0 +1,59 @@
+name: Publish package (GHCR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to package (exe asset + GHCR version)"
+        default: "v1.0.0"
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: package-ghcr
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download release asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "release_tag invalido: $env:TAG" }
+          gh release download $env:TAG --repo $env:REPO --pattern voicemeeter_ativador.exe --dir dist
+          $files = @(Get-ChildItem dist -File)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'voicemeeter_ativador.exe') {
+            throw "dist/ inesperado: $($files.Name -join ', ')"
+          }
+
+      - name: Install oras (checksum verified)
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\oras.zip"
+          Invoke-WebRequest "https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_windows_amd64.zip" -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne '251DD31946534B14B771F965EC96EBE6547E8E07D85A232754CE3FF9E966A643') {
+            throw "oras zip SHA256 divergiu: $hash"
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP\oras"
+          echo "$env:RUNNER_TEMP\oras" >> $env:GITHUB_PATH
+
+      - name: Push to GHCR
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          $env:GH_TOKEN | oras login ghcr.io --username $env:ACTOR --password-stdin
+          oras push "ghcr.io/${env:REPO}:$env:TAG" --artifact-type "application/x-msdownload" --annotation "org.opencontainers.image.source=https://github.com/${env:REPO}" "dist/voicemeeter_ativador.exe:application/x-msdownload"
