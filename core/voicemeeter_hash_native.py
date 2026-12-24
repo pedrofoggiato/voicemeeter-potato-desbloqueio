@@ -95,7 +95,7 @@ EXPECTED_FUN_HEAD = bytes.fromhex("558becb878810000e8")
 # reverse-engineered against. A different FileVersion doesn't guarantee a broken
 # offset, but it's the first thing to check if the prologue check below ever
 # starts failing after a VB-Audio update.
-KNOWN_GOOD_EXE_VERSIONS = {"3.1.2.2", "3.1.3.0"}
+KNOWN_GOOD_EXE_VERSIONS = {"3.1.2.2", "3.1.3.0", "3.1.3.4"}
 
 
 def get_exe_version(exe_path: str) -> str | None:
@@ -252,7 +252,7 @@ def _resolve_rvas(base: int, exe_path: str) -> tuple[int, int, int, int, int]:
         image_base = pe.OPTIONAL_HEADER.ImageBase
         rva_fun = img.find(EXPECTED_FUN_HEAD)
         candidates = [rva_fun] if rva_fun != -1 else [
-            m.start() for m in re.finditer(rb"\x55\x8b\xec\xb8..\x00\x00\xe8", img, re.DOTALL)
+            m.start() for m in re.finditer(rb"\x55\x8b\xec\xb8.[\x80-\x82]\x00\x00\xe8", img, re.DOTALL)
         ]
         for cand in candidates:
             chunk = img[cand : cand + 0x500]
@@ -278,7 +278,7 @@ def _verify_fun_prologue(base: int, exe_path: str, rva_fun: int = RVA_FUN_004029
     addr = base + rva_fun
     buf = (ctypes.c_uint8 * len(EXPECTED_FUN_HEAD)).from_address(addr)
     got = bytes(buf)
-    if not re.fullmatch(rb"\x55\x8b\xec\xb8..\x00\x00\xe8", got, re.DOTALL):
+    if not re.fullmatch(rb"\x55\x8b\xec\xb8.[\x80-\x82]\x00\x00\xe8", got, re.DOTALL):
         version = get_exe_version(exe_path) or "unknown"
         raise RuntimeError(
             f"FUN_00402940 prologue mismatch (expected {EXPECTED_FUN_HEAD.hex()}, got {got.hex()}).\n"
