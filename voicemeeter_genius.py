@@ -26,6 +26,8 @@ CLI:
   gen       generate a pair for (date, label, serial, prefix)
   now       same as gen but time = now and system label/serial
   extract   read whatever is already in the registry (if installed)
+  backup    snapshot the current pair to a JSON backup file
+  restore   write a backup file's pair back to the registry
   validate  given (date, hash) [and optional label, serial, prefix], check we match
   selftest  quick sanity check for buffer layout and XOR seed
 
@@ -36,11 +38,12 @@ Native hash needs 32-bit Python (the setup EXE is 32-bit PE):
 from __future__ import annotations
 
 import argparse
+import ctypes
 import re
 import struct
 import sys
 import winreg
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from date_seed import fun_00410760
@@ -54,6 +57,15 @@ from voicemeeter_hash_native import (
     _py32_launcher_tag,
     _pip_install_hint,
     get_exe_version,
+)
+from voicemeeter_backup import (
+    RestoreError,
+    default_backup_dir,
+    read_backup_file,
+    restore_backup,
+    snapshot_locations,
+    unique_backup_path,
+    write_backup_file,
 )
 from voicemeeter_query_local870 import query_voicemeeter_hd_inputs, system_boot_drive_letter
 
@@ -279,6 +291,131 @@ def cmd_extract(args: argparse.Namespace) -> int:
         print(f"  vbDateInst      = {d!r}")
         print(f"  vbCheckInst     = {c!r}")
         print(f"  UninstallString = {prefix!r}")
+    return 0
+
+
+def _backup_locations() -> list[tuple[int, str]]:
+    # Only the HKLM Uninstall keys: those are the only ones autostart writes,
+    # and the only ones restore is allowed to touch.
+    return [
+        (hive, sub)
+        for hive, sub in _REG_LOCATIONS
+        if hive == winreg.HKEY_LOCAL_MACHINE and "Uninstall" in sub
+    ]
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    """Snapshot the current pair to a JSON backup file."""
+    try:
+        backup = snapshot_locations(_backup_locations(), origin="genius backup")
+    except (OSError, ValueError) as e:
+        print(f"ERROR: cannot read registry for backup: {e!r}", file=sys.stderr)
+        return 1
+    if not any(entry.exists for entry in backup.entries):
+        print("Voicemeeter not installed (no matching registry keys); no backup written.", file=sys.stderr)
+        return 1
+    out = args.out or unique_backup_path(
+        default_backup_dir(Path(__file__).resolve().parent), datetime.now(timezone.utc)
+    )
+    try:
+        path = write_backup_file(backup, out)
+    except (OSError, ValueError) as e:
+        print(f"ERROR: cannot write backup to {out}: {e!r}", file=sys.stderr)
+        return 1
+    print(f"Backup written: {path}")
+    for entry in backup.entries:
+        print(f"[{entry.hive_name}\\{entry.subkey}]")
+        if not entry.exists:
+            print("  (key not found)")
+            continue
+        for v in entry.values:
+            print(f"  {v.name} = {v.data!r}" if v.present else f"  {v.name} = <absent>")
+    return 0
+
+
+def _is_elevated() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _print_restore_plan(backup, source: Path) -> None:
+    print(f"Restore from {source} (created {backup.created_at}, origin {backup.origin})")
+    for entry in backup.entries:
+        print(f"[{entry.hive_name}\\{entry.subkey}]")
+        if not entry.exists:
+            print("  skipped (key not in backup)")
+            continue
+        for v in entry.values:
+            print(f"  {v.name} = {v.data!r}" if v.present else f"  {v.name} = <delete value>")
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    """Write a backup file's pair back to the registry.
+
+    Dry-run (and the no---yes preview) never mutate anything. A real
+    restore first writes a pre-restore backup of the live state.
+    """
+    path: Path = args.file
+    try:
+        backup = read_backup_file(path)
+    except FileNotFoundError:
+        print(f"ERROR: backup file not found: {path}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as e:
+        print(f"ERROR: invalid backup file {path}: {e}", file=sys.stderr)
+        return 2
+
+    if args.dry_run:
+        _print_restore_plan(backup, path)
+        try:
+            result = restore_backup(backup, dry_run=True)
+        except (OSError, ValueError, RestoreError) as e:
+            print(f"ERROR: dry-run failed: {e!r}", file=sys.stderr)
+            return 1
+        print("DRY-RUN: registry left unchanged")
+        print(
+            f"Plan: {len(result.written_locations)} location(s) written, "
+            f"{result.deleted_values} value(s) deleted, {len(result.skipped_locations)} skipped."
+        )
+        return 0
+
+    if not args.yes:
+        _print_restore_plan(backup, path)
+        print("Nothing written. Re-run with --yes to apply (needs Administrator).")
+        return 2
+
+    if not _is_elevated():
+        print("ERROR: restore needs an elevated (Administrator) terminal.", file=sys.stderr)
+        return 2
+
+    backup_dir = args.backup_dir or default_backup_dir(Path(__file__).resolve().parent)
+    try:
+        result = restore_backup(backup, force=args.force, backup_dir=backup_dir)
+    except RestoreError as e:
+        print(
+            f"ERROR: restore failed at stage {e.stage!r}: {e}. "
+            "Entries already applied were NOT rolled back; re-run restore "
+            "or restore the pre-restore backup.",
+            file=sys.stderr,
+        )
+        if e.pre_restore_path:
+            print(f"Pre-restore backup: {e.pre_restore_path}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as e:
+        print(f"ERROR: restore failed: {e!r}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Restore complete: {len(result.written_locations)} location(s) written, "
+        f"{result.deleted_values} value(s) deleted, {len(result.skipped_locations)} skipped."
+    )
+    if result.pre_restore_path:
+        print(f"Pre-restore backup: {result.pre_restore_path}")
+    if not result.written_locations and result.deleted_values == 0:
+        print("WARN: nothing was restored (all entries skipped).", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -520,6 +657,18 @@ def main() -> int:
 
     e = sp.add_parser("extract", help="Read values from the registry (if Voicemeeter is installed)")
     e.set_defaults(func=cmd_extract)
+
+    b = sp.add_parser("backup", help="Snapshot the current pair to a JSON backup file")
+    b.add_argument("--out", type=Path, default=None, help="Backup file path (default: backups/ next to this script)")
+    b.set_defaults(func=cmd_backup)
+
+    r = sp.add_parser("restore", help="Write a backup file's pair back to the registry")
+    r.add_argument("file", type=Path, help="Backup .json produced by `backup` or autostart")
+    r.add_argument("--dry-run", action="store_true", help="Print the plan, change nothing")
+    r.add_argument("--yes", action="store_true", help="Actually apply (needs Administrator)")
+    r.add_argument("--force", action="store_true", help="Ignore UninstallString fingerprint mismatch")
+    r.add_argument("--backup-dir", type=Path, default=None, help="Where the pre-restore backup goes")
+    r.set_defaults(func=cmd_restore)
 
     v = sp.add_parser("validate", help="Check that we reproduce a known-good (date, hash) pair")
     v.add_argument("--date", help="Ground-truth date (when not using --from-registry)")

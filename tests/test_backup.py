@@ -526,5 +526,141 @@ class TestRunOnceBackupIntegration(unittest.TestCase):
         self.assertIn("lock", result.error)
 
 
+@unittest.skipUnless(sys.platform == "win32", "voicemeeter_genius imports winreg")
+class TestGeniusBackupRestoreCli(unittest.TestCase):
+    def _args(self, **kw):
+        import argparse
+
+        return argparse.Namespace(**kw)
+
+    def test_backup_writes_file_to_out(self):
+        import voicemeeter_genius as genius
+
+        vb = _vb()
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "meu-backup.json"
+            with mock.patch.object(genius, "snapshot_locations", return_value=_sample_backup(vb)):
+                rc = genius.cmd_backup(self._args(out=out))
+            self.assertEqual(rc, 0)
+            self.assertEqual(vb.read_backup_file(out), _sample_backup(vb))
+
+    def test_backup_no_install_writes_nothing(self):
+        import voicemeeter_genius as genius
+
+        vb = _vb()
+        ghost = vb.RegistryBackup(
+            schema=1,
+            created_at="2026-12-24T15:30:45.123-03:00",
+            origin="genius backup",
+            entries=(
+                vb.KeySnapshot(
+                    hive_name="HKLM",
+                    subkey=SUB_WOW64,
+                    exists=False,
+                    values=(
+                        vb.ValueSnapshot("vbDateInst", False, None, None),
+                        vb.ValueSnapshot("vbCheckInst", False, None, None),
+                    ),
+                ),
+            ),
+        )
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "x.json"
+            with mock.patch.object(genius, "snapshot_locations", return_value=ghost):
+                rc = genius.cmd_backup(self._args(out=out))
+            self.assertEqual(rc, 1)
+            self.assertFalse(out.exists())
+
+    def _write_sample(self, td):
+        vb = _vb()
+        path = Path(td) / "backup.json"
+        vb.write_backup_file(_sample_backup(vb), path)
+        return path
+
+    def test_restore_dry_run_calls_restore_dry(self):
+        import voicemeeter_genius as genius
+        from voicemeeter_backup import RestoreResult
+
+        with tempfile.TemporaryDirectory() as td:
+            path = self._write_sample(td)
+            fake = mock.Mock(
+                return_value=RestoreResult(
+                    dry_run=True, written_locations=("HKLM\\X",), deleted_values=0,
+                    skipped_locations=(),
+                )
+            )
+            with mock.patch.object(genius, "restore_backup", fake):
+                rc = genius.cmd_restore(
+                    self._args(file=path, dry_run=True, yes=False, force=False, backup_dir=None)
+                )
+            self.assertEqual(rc, 0)
+            self.assertTrue(fake.call_args.kwargs.get("dry_run"))
+
+    def test_restore_without_yes_never_calls_restore(self):
+        import voicemeeter_genius as genius
+
+        with tempfile.TemporaryDirectory() as td:
+            path = self._write_sample(td)
+            with mock.patch.object(genius, "restore_backup") as fake:
+                rc = genius.cmd_restore(
+                    self._args(file=path, dry_run=False, yes=False, force=False, backup_dir=None)
+                )
+            self.assertEqual(rc, 2)
+            fake.assert_not_called()
+
+    def test_restore_yes_requires_elevation(self):
+        import voicemeeter_genius as genius
+
+        with tempfile.TemporaryDirectory() as td:
+            path = self._write_sample(td)
+            with (
+                mock.patch.object(genius, "_is_elevated", return_value=False),
+                mock.patch.object(genius, "restore_backup") as fake,
+            ):
+                rc = genius.cmd_restore(
+                    self._args(file=path, dry_run=False, yes=True, force=False, backup_dir=Path(td))
+                )
+            self.assertEqual(rc, 2)
+            fake.assert_not_called()
+
+    def test_restore_yes_elevated_applies(self):
+        import voicemeeter_genius as genius
+        from voicemeeter_backup import RestoreResult
+
+        with tempfile.TemporaryDirectory() as td:
+            path = self._write_sample(td)
+            fake = mock.Mock(
+                return_value=RestoreResult(
+                    dry_run=False, written_locations=("HKLM\\X",), deleted_values=1,
+                    skipped_locations=(), pre_restore_path=Path(td) / "pre.json",
+                )
+            )
+            with (
+                mock.patch.object(genius, "_is_elevated", return_value=True),
+                mock.patch.object(genius, "restore_backup", fake),
+            ):
+                rc = genius.cmd_restore(
+                    self._args(file=path, dry_run=False, yes=True, force=False, backup_dir=Path(td))
+                )
+            self.assertEqual(rc, 0)
+            self.assertFalse(fake.call_args.kwargs.get("dry_run", False))
+
+    def test_restore_missing_and_invalid_files(self):
+        import voicemeeter_genius as genius
+
+        with tempfile.TemporaryDirectory() as td:
+            missing = Path(td) / "nope.json"
+            rc = genius.cmd_restore(
+                self._args(file=missing, dry_run=False, yes=True, force=False, backup_dir=None)
+            )
+            self.assertEqual(rc, 1)
+            bad = Path(td) / "bad.json"
+            bad.write_text("{oops", encoding="utf-8")
+            rc = genius.cmd_restore(
+                self._args(file=bad, dry_run=False, yes=True, force=False, backup_dir=None)
+            )
+            self.assertEqual(rc, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
