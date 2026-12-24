@@ -390,6 +390,33 @@ class TestRunOnceMocked(unittest.TestCase):
         import tempfile
 
         import voicemeeter_autostart as auto
+        from voicemeeter_backup import KeySnapshot, ValueSnapshot
+
+        state = {
+            "date": "01/01/2020-00:00:00.000",
+            "hash": "{AAAAAAAAAAAAAAAA-BBBBBBBBBBBBBBBB}",
+        }
+        order = []
+
+        def fake_snapshot(hive, sub):
+            return KeySnapshot(
+                hive_name="HKLM",
+                subkey=sub,
+                exists=True,
+                values=(
+                    ValueSnapshot("vbDateInst", True, 1, state["date"]),
+                    ValueSnapshot("vbCheckInst", True, 1, state["hash"]),
+                ),
+                uninstall_string="C:\\Voicemeeter\\uninstall.exe",
+            )
+
+        def fake_write_pair(hive, sub, date_str, hash_str):
+            order.append("write")
+            state["date"], state["hash"] = date_str, hash_str
+
+        def fake_backup(backup_obj, path):
+            order.append("backup")
+            return Path(path)
 
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -403,24 +430,32 @@ class TestRunOnceMocked(unittest.TestCase):
                 mock.patch.object(auto, "system_boot_drive_letter", return_value="C"),
                 mock.patch.object(auto, "query_voicemeeter_hd_inputs", return_value=("LBL", 0xABCD)),
                 mock.patch.object(auto, "detect_install_prefix", return_value=str(exe)),
+                mock.patch.object(auto, "snapshot_key", side_effect=fake_snapshot),
+                mock.patch.object(auto, "write_backup_file", side_effect=fake_backup) as backup_mock,
+                mock.patch.object(auto, "apply_values"),
                 mock.patch.object(
                     auto, "compute_hash", return_value=(b"body", bytes(range(16)), 0x123)
                 ) as compute,
-                mock.patch.object(auto, "write_pair") as write_pair,
+                mock.patch.object(auto, "write_pair", side_effect=fake_write_pair) as write_pair,
             ):
                 result = auto.run_once(
                     fresh=True, dry_run=dry_run, exe_path=exe, log_path=log_path
                 )
                 log_text = log_path.read_text(encoding="utf-8")
                 writes = write_pair.call_count
+                backups = backup_mock.call_count
                 exe_arg = compute.call_args.args[3]
-            return result, log_text, writes, exe_arg
+            return result, log_text, writes, exe_arg, order, backups
 
     def test_dry_run_returns_result_and_never_writes(self):
-        result, log_text, writes, exe_arg = self._run(dry_run=True)
+        result, log_text, writes, exe_arg, order, backups = self._run(dry_run=True)
         self.assertTrue(result.ok)
         self.assertTrue(result.dry_run)
+        self.assertTrue(result.changed)
+        self.assertIsNone(result.backup_path)
         self.assertEqual(writes, 0)
+        self.assertEqual(backups, 0)
+        self.assertEqual(order, [])
         self.assertEqual(result.hash_str, "{0001020304050607-08090A0B0C0D0E0F}")
         self.assertEqual(result.hd_label, "LBL")
         self.assertEqual(result.hd_serial, 0xABCD)
@@ -429,10 +464,14 @@ class TestRunOnceMocked(unittest.TestCase):
         self.assertIn("DRY-RUN", log_text)
 
     def test_real_mode_calls_write_pair_once(self):
-        result, log_text, writes, _ = self._run(dry_run=False)
+        result, log_text, writes, _, order, backups = self._run(dry_run=False)
         self.assertTrue(result.ok)
         self.assertFalse(result.dry_run)
+        self.assertTrue(result.changed)
+        self.assertIsNotNone(result.backup_path)
         self.assertEqual(writes, 1)
+        self.assertEqual(backups, 1)
+        self.assertEqual(order, ["backup", "write"])  # backup strictly before write
         self.assertIn("OK wrote", log_text)
 
 

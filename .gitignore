@@ -5,3 +5,4 @@ voicemeeter_autostart.log
 build/
 dist/
 *.spec
+backups/

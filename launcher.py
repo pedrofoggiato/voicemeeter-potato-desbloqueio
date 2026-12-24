@@ -49,6 +49,7 @@ TXT = {
     "fail_status": "FALHA AO GRAVAR (RODE COMO ADMIN)" if IS_PT else "WRITE FAILED (RUN AS ADMIN)",
     "lbl_data": "Data   :" if IS_PT else "Date   :",
     "lbl_disco": "Disco  :" if IS_PT else "Disk   :",
+    "lbl_backup": "Backup :" if IS_PT else "Backup :",
     "done": "Fecha e abre o Voicemeeter Potato que já era." if IS_PT else "Restart Voicemeeter Potato and you're good to go.",
     "exit": "Pressione Enter para sair..." if IS_PT else "Press Enter to exit...",
 }
@@ -152,6 +153,9 @@ def _print_result_card(result) -> None:
     print(_box_row(f"{TXT['lbl_data']} {date_val}", f"{C_WHITE}{TXT['lbl_data']}{C_RESET} {C_YELLOW}{date_val}{C_RESET}", C_CYAN, "║", w))
     print(_box_row(f"Hash   : {hash_val}", f"{C_WHITE}Hash   :{C_RESET} {C_MAG}{hash_val}{C_RESET}", C_CYAN, "║", w))
     print(_box_row(f"{TXT['lbl_disco']} {disk_val}", f"{C_WHITE}{TXT['lbl_disco']}{C_RESET} {C_DIM}{disk_val}{C_RESET}", C_CYAN, "║", w))
+    if getattr(result, "backup_path", None):
+        bname = Path(result.backup_path).name
+        print(_box_row(f"{TXT['lbl_backup']} {bname}", f"{C_WHITE}{TXT['lbl_backup']}{C_RESET} {C_DIM}{bname}{C_RESET}", C_CYAN, "║", w))
     print(f"  {C_CYAN}╚{'═' * (w + 2)}╝{C_RESET}\n")
 
 
