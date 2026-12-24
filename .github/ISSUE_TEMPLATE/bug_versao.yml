@@ -1,0 +1,28 @@
+name: Versão não suportada / Erro no ativador
+description: Reporte uma versão nova do Voicemeeter ou erro ao rodar o ativador
+title: "[Bug] Não funciona na versão X.X.X.X"
+labels: ["bug"]
+body:
+  - type: input
+    id: vm_version
+    attributes:
+      label: Versão do Voicemeeter Potato
+      description: Ex. 3.1.3.4 (aparece na tela About ou no log do diagnose)
+      placeholder: "3.1.3.4"
+    validations:
+      required: true
+  - type: input
+    id: os_version
+    attributes:
+      label: Sistema Operacional
+      placeholder: "Windows 11 24H2 / Windows 10"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnose_output
+    attributes:
+      label: Saída do diagnose ou log
+      description: "Rode `python.exe voicemeeter_genius.py diagnose` (ou cole as últimas linhas do `voicemeeter_autostart.log`)"
+      render: shell
+    validations:
+      required: true

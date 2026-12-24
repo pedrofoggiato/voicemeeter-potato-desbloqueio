@@ -6,6 +6,10 @@
 
 Script que gera e renova sozinho o par `vbDateInst` / `vbCheckInst` no registro do Windows pro **Voicemeeter Potato**. O hash sai igualzinho ao nativo do `Voicemeeter8Setup.exe` (`FUN_00402940`), byte por byte.
 
+<p align="center">
+  <img src="assets/launcher_preview.png" alt="Voicemeeter Potato Ativador" width="680">
+</p>
+
 > **Nota de consciência (ou falta dela):**
 > Este projeto existe pra ajudar quem está sem grana no momento e precisa usar o Voicemeeter Potato sem ficar ouvindo o sermão de 10 segundos toda vez que abre o programa.
 > Agora, se você tem condições e está usando isso todo dia pra trabalhar, fazer live ou produzir som: **para de miséria e faz o mínimo**. Uma licença oficial custa literalmente **10 dólares** (~um lanche) na [loja da VB-Audio](https://shop.vb-audio.com/) e libera o software pra sempre. Ajuda os caras que fizeram a ferramenta que você usa.
