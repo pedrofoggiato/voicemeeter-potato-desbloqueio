@@ -27,6 +27,8 @@ Generates and refreshes the `vbDateInst` / `vbCheckInst` pair in the Windows Reg
 
 Don't want to install Python? Grab **`voicemeeter_ativador.exe`** from the [Releases page](https://github.com/pedrofoggiato/voicemeeter-potato-desbloqueio/releases): download, run it (it asks for Admin automatically), and restart Voicemeeter Potato.
 
+> Automatic **PT-BR** or **EN** interface based on your Windows language.
+
 Want to build from source? Python 3.12 32-bit:
 
 ```powershell
