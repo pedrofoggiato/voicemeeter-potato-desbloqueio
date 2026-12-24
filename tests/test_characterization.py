@@ -36,9 +36,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
 
-import fun_00402940 as stub_module  # noqa: E402
-from fun_00402940 import fun_00402940  # noqa: E402
-from fun_0040fe70 import (  # noqa: E402
+import digest_stub as stub_module  # noqa: E402
+from digest_stub import fun_00402940  # noqa: E402
+from xor_payload import (  # noqa: E402
     GeneratorConfig,
     _xor_chain,
     build_fe70_xor_body,
@@ -47,7 +47,7 @@ from fun_0040fe70 import (  # noqa: E402
     ole_automation_date,
     parse_vb_check_inst_braced,
 )
-from fun_00410760 import _c_leap_year, fun_00410760  # noqa: E402
+from date_seed import _c_leap_year, fun_00410760  # noqa: E402
 
 WHEN = datetime(2026, 1, 8, 12, 54, 56, 518000)
 PREFIX = b"C:\\Program Files (x86)\\VB\\Voicemeeter\\Voicemeeter8Setup.exe"
