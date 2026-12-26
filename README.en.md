@@ -44,7 +44,7 @@ Output lands in `dist\voicemeeter_ativador.exe`.
 
 `core/voicemeeter_hash_native.py` has **auto-RVA detection** (`_resolve_rvas`) so it doesn't break on new updates:
 
-- If the default offsets don't match your installed `Voicemeeter8Setup.exe` (`3.1.2.2`, `3.1.3.0`, `3.1.3.4`, or future builds), it scans the PE for the `FUN_00402940` signature and resolves the global variable addresses automatically.
+- If the default offsets don't match your installed `Voicemeeter8Setup.exe` (verified up to **`3.1.3.0`**, e.g. `3.1.2.2` and `3.1.3.0`), it scans the PE for the `FUN_00402940` signature and resolves the global variable addresses automatically. Builds from **`3.1.3.4`** onward are still under investigation as VB-Audio changed the internal hash routine.
 
 ---
 
